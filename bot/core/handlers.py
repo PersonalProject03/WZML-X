@@ -152,9 +152,15 @@ async def add_handlers():
         CallbackQueryHandler(confirm_selection, filters=regex("^sel"))
     )
     from ..helper.mirror_leech_utils.gdrive_utils.selection import gd_selection_cb
+    from ..helper.mirror_leech_utils.download_utils.server_selection import (
+        server_selection_cb,
+    )
 
     TgClient.bot.add_handler(
         CallbackQueryHandler(gd_selection_cb, filters=regex("^gdsel"))
+    )
+    TgClient.bot.add_handler(
+        CallbackQueryHandler(server_selection_cb, filters=regex("^dlsel"))
     )
     TgClient.bot.add_handler(
         MessageHandler(
