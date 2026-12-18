@@ -222,7 +222,15 @@ def direct_link_generator(link, collect_servers=False):
         return streamvid(link)
     elif "shrdsk.me" in domain:
         return shrdsk(link)
-    elif "u.pcloud.link" in domain:
+    elif any(
+        x in domain
+        for x in (
+            "u.pcloud.link",
+            "e.pcloud.link",
+            "e.ploud.link",
+            "pcloud.tanx.workers.dev",
+        )
+    ):
         return pcloud(link)
     elif "qiwi.gg" in domain:
         return qiwi(link)
@@ -3144,14 +3152,102 @@ def streamhub(url):
         raise DirectDownloadLinkException("ERROR: direct link not found!")
 
 
+_PCLOUD_ENCODE_MAP = {
+    "A": "S",
+    "B": "T",
+    "C": "U",
+    "D": "V",
+    "E": "W",
+    "F": "X",
+    "G": "Y",
+    "H": "Z",
+    "I": "A",
+    "J": "B",
+    "K": "C",
+    "L": "D",
+    "M": "E",
+    "N": "F",
+    "O": "G",
+    "P": "H",
+    "Q": "I",
+    "R": "J",
+    "S": "K",
+    "T": "L",
+    "U": "M",
+    "V": "N",
+    "W": "O",
+    "X": "P",
+    "Y": "Q",
+    "Z": "R",
+    "a": "s",
+    "b": "t",
+    "c": "u",
+    "d": "v",
+    "e": "w",
+    "f": "x",
+    "g": "y",
+    "h": "z",
+    "i": "a",
+    "j": "b",
+    "k": "c",
+    "l": "d",
+    "m": "e",
+    "n": "f",
+    "o": "g",
+    "p": "h",
+    "q": "i",
+    "r": "j",
+    "s": "k",
+    "t": "l",
+    "u": "m",
+    "v": "n",
+    "w": "o",
+    "x": "p",
+    "y": "q",
+    "z": "r",
+    "1": "8",
+    "2": "3",
+    "3": "1",
+    "4": "0",
+    "5": "9",
+    "6": "2",
+    "7": "4",
+    "8": "5",
+    "9": "6",
+    "0": "7",
+}
+_PCLOUD_DECODE_MAP = {v: k for k, v in _PCLOUD_ENCODE_MAP.items()}
+
+
+def _decode_tanx_pcloud(url: str) -> str:
+    parsed = urlparse(url.strip())
+    slug = (parsed.fragment or "").lstrip("#")
+    if len(slug) < 2:
+        raise DirectDownloadLinkException(
+            "ERROR: Missing pCloud code fragment in pcloud.tanx.workers.dev link"
+        )
+    host_flag = slug[0].lower()
+    host = "e" if host_flag == "e" else "u"
+    code = "".join(_PCLOUD_DECODE_MAP.get(ch, ch) for ch in slug[1:])
+    return f"https://{host}.pcloud.link/publink/show?code={code}"
+
+
 def pcloud(url):
-    with create_scraper() as session:
+    parsed = urlparse(url.strip())
+    if "pcloud.tanx.workers.dev" in (parsed.hostname or "").lower():
+        url = _decode_tanx_pcloud(url)
+    elif "e.ploud.link" in (parsed.hostname or "").lower():
+        url = url.replace("e.ploud.link", "e.pcloud.link", 1)
+
+    with CurlSession(impersonate="chrome", timeout=20) as session:
         try:
-            res = session.get(url)
+            res = session.get(url, allow_redirects=True)
         except Exception as e:
             raise DirectDownloadLinkException(f"ERROR: {e.__class__.__name__}") from e
-    if link := findall(r".downloadlink.:..(https:.*)..", res.text):
+    if link := findall(r'"downloadlink"\s*:\s*"([^"]+)"', res.text):
         return link[0].replace(r"\/", "/")
+    if err := findall(r'"error"\s*:\s*"([^"]+)"', res.text):
+        raise DirectDownloadLinkException(f"ERROR: pCloud - {err[0]}")
     raise DirectDownloadLinkException("ERROR: Direct link not found")
 
 
