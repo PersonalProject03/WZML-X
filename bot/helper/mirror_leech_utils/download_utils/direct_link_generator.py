@@ -368,7 +368,9 @@ def direct_link_generator(link, collect_servers=False):
     ):
         raise DirectDownloadLinkException(f"ERROR: R.I.P {domain}")
     else:
-        raise DirectDownloadLinkException(f"No Direct link function found for {link}")
+        raise DirectDownloadLinkException(
+            f"ERROR: No Direct link function found for {link}"
+        )
 
 
 def get_captcha_token(session, params):
@@ -817,8 +819,11 @@ def gdflix(url, collect_servers=False):
 
         if instant := tree.xpath("//a[contains(@href, 'instant')]/@href"):
             try:
+                inst_url = (
+                    f"{host}{instant[0]}" if instant[0].startswith("/") else instant[0]
+                )
                 inst_res = session.get(
-                    instant[0], allow_redirects=False, headers={"Referer": res.url}
+                    inst_url, allow_redirects=False, headers={"Referer": res.url}
                 )
                 if loc := inst_res.headers.get("location", "").strip():
                     if durl := parse_qs(urlparse(loc).query).get("url"):
@@ -911,9 +916,57 @@ def _extract_drivenext_title(tree):
     return ""
 
 
+def _drivenext_instant(session, page_url, token):
+    """Follow DriveNext InstantDL v3: request page -> worker page -> file link."""
+    parsed = urlparse(page_url)
+    host = f"{parsed.scheme}://{parsed.netloc}"
+    res = session.post(
+        f"{host}/dl/instantdlv3_request.php",
+        data={"t": token},
+        headers={"Referer": page_url, "Origin": host},
+    )
+    try:
+        data = res.json()
+    except Exception as e:
+        raise DirectDownloadLinkException(
+            f"ERROR: InstantDL request failed (HTTP {res.status_code})"
+        ) from e
+    dl_url = data.get("dl")
+    if not dl_url:
+        raise DirectDownloadLinkException(
+            f"ERROR: InstantDL - {data.get('status') or 'no link returned'}"
+        )
+
+    page = session.get(dl_url)
+    if m_token := search(r'const\s+token\s*=\s*"([^"]+)"', page.text):
+        inner = urlparse(page.url)
+        inner_host = f"{inner.scheme}://{inner.netloc}"
+        gen = session.post(
+            f"{inner_host}/api/generate",
+            json={"token": m_token.group(1)},
+            headers={"Referer": page.url, "Origin": inner_host},
+        )
+        try:
+            gen_data = gen.json()
+        except Exception as e:
+            raise DirectDownloadLinkException(
+                f"ERROR: InstantDL generate failed (HTTP {gen.status_code})"
+            ) from e
+        if not gen_data.get("success") or not gen_data.get("dl_url"):
+            raise DirectDownloadLinkException(
+                f"ERROR: InstantDL - {gen_data.get('error') or 'link generation failed'}"
+            )
+        return gen_data["dl_url"]
+    return dl_url
+
+
 def drivenext(url, collect_servers=False):
     with CurlSession(impersonate="chrome") as session:
         res = session.get(url, allow_redirects=True)
+        if res.status_code in (403, 503) and "Just a moment" in res.text:
+            raise DirectDownloadLinkException(
+                "ERROR: DriveNext shows a Cloudflare check. The bot cannot pass it."
+            )
         parsed = urlparse(res.url)
         host = f"{parsed.scheme}://{parsed.netloc}"
         if "drivenext" not in parsed.netloc.lower():
@@ -941,6 +994,11 @@ def drivenext(url, collect_servers=False):
 
         options = []
         seen = set()
+        page_token = ""
+        if m_token := search(
+            r"""(?:var|let|const)\s+TOKEN\s*=\s*["']([^"']+)["']""", res.text
+        ):
+            page_token = m_token.group(1)
         for anchor in tree.xpath("//a[@href]"):
             href = (anchor.get("href") or "").strip()
             if not href:
@@ -983,6 +1041,24 @@ def drivenext(url, collect_servers=False):
                 }
             )
 
+        for btn in tree.xpath("//a[@data-instant='1']"):
+            if not page_token:
+                break
+            raw_label = " ".join("".join(btn.itertext()).split())
+            key = f"instant:{page_token}"
+            if key in seen:
+                continue
+            seen.add(key)
+            options.append(
+                {
+                    "label": _clean_server_label(raw_label, res.url) or "InstantDL",
+                    "url": res.url,
+                    "kind": "drivenext_instant",
+                    "token": page_token,
+                    "referer": res.url,
+                }
+            )
+
         if not options:
             raise DirectDownloadLinkException("ERROR: File Not Found or Expired")
 
@@ -998,6 +1074,11 @@ def drivenext(url, collect_servers=False):
         fallback = ""
         for opt in options:
             target = opt["url"]
+            if opt["kind"] == "drivenext_instant":
+                try:
+                    target = _drivenext_instant(session, opt["referer"], opt["token"])
+                except Exception:
+                    continue
             if opt["kind"] == "drivenext_link":
                 try:
                     target = _unwrap_drivenext_link(
@@ -1029,16 +1110,26 @@ def drivenext(url, collect_servers=False):
                 except Exception:
                     continue
             try:
-                head_res = session.head(target, timeout=20)
-                if inner := parse_qs(urlparse(head_res.url).query).get("link"):
-                    target = inner[0]
-                    head_res = session.head(target, timeout=20)
-                if (
-                    head_res.status_code < 400
-                    and "text/html" not in head_res.headers.get("content-type", "")
-                ):
-                    return target
-                fallback = fallback or target
+                probed, status, ct, final_url = _probe_direct_url(session, target)
+                if status < 400 and "text/html" not in ct:
+                    if (
+                        any(
+                            x in final_url
+                            for x in (
+                                "pixeldrain.com",
+                                "pixeldra.in",
+                                "pixeldrain.dev",
+                            )
+                        )
+                        and "/u/" in final_url
+                    ):
+                        try:
+                            return pixeldrain(final_url)
+                        except Exception:
+                            pass
+                    return probed
+                if status < 400:
+                    fallback = fallback or probed
             except Exception:
                 continue
 
@@ -1166,6 +1257,17 @@ def resolve_direct_server(server_data, idx=None):
     kind = opt.get("kind")
     durl = opt.get("url", "")
     label = opt.get("label", "Server")
+
+    if kind == "drivenext_instant":
+        with CurlSession(impersonate="chrome") as session:
+            try:
+                return _drivenext_instant(
+                    session, opt.get("referer", ""), opt.get("token", "")
+                )
+            except DirectDownloadLinkException as e:
+                raise DirectDownloadLinkException(
+                    f"ERROR: Selected server '{label}' failed: {e}"
+                ) from e
 
     if kind in ("hubcloud", "direct", "drivenext", "drivenext_link"):
         with CurlSession(impersonate="chrome") as session:
