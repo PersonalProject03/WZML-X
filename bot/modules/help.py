@@ -161,6 +161,7 @@ def build_rich_help_html():
 <tr><td><code>{c["Select"]}</code></td><td>Select files to download from Torrent / NZB</td></tr>
 <tr><td><code>{c["CategorySelect"]}</code></td><td>Select upload category for torrents</td></tr>
 <tr><td><code>{c["Stream"]}</code></td><td>Get direct stream link for media file</td></tr>
+<tr><td><code>{c["Bypass"]}</code> / <code>b</code></td><td>Bypass supported links to direct download URLs</td></tr>
 </table>
 </details>
 

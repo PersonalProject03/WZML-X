@@ -39,6 +39,7 @@ class BotCommands:
         "ForceStart": ["forcestart", "fs"],
         "Status": ["status", "s", "statusall"],
         "Stream": ["stream", "sl"],
+        "Bypass": "bypass",
         "Ping": "ping",
         "Restart": ["restart", "r", "restartall"],
         "RestartSessions": ["restartses", "rses"],

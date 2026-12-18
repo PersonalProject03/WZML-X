@@ -418,6 +418,16 @@ async def add_handlers():
     )
     TgClient.bot.add_handler(
         MessageHandler(
+            bypass_links,
+            filters=(
+                command(BotCommands.BypassCommand, case_sensitive=True)
+                | regex(r"(?i)^b(?:\s+https?://|$)")
+            )
+            & CustomFilters.authorized,
+        )
+    )
+    TgClient.bot.add_handler(
+        MessageHandler(
             ping,
             filters=command(BotCommands.PingCommand, case_sensitive=True)
             & CustomFilters.authorized,

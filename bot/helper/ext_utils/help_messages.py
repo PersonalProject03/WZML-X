@@ -512,6 +512,7 @@ def get_bot_commands():
         "RclDelete": "[query] Delete files/folders from rclone",
         "Search": "[query] Search torrents via Jackett / Qbit Plugins with auto-leech/sleech",
         "Select": "[gid/reply] Select files for NZB, Aria2, Qbit Tasks",
+        "Bypass": "[link/reply] Bypass supported links to direct URLs",
         "Ping": "Ping Bot to test Response Speed",
         "Status": "[id/me] Tasks Status of Bot",
         "Stats": "Bot, OS, Repo & System full Statistics",
@@ -643,6 +644,10 @@ def get_help_string():
         elif key == "Search":
             help_lines.append(
                 f"{cmd_str} [query]: Search torrents via Jackett / Plugins with auto-leech/sleech."
+            )
+        elif key == "Bypass":
+            help_lines.append(
+                f"{cmd_str} [link/reply] (or 'b [link]'): Bypass supported links to direct download URLs."
             )
         elif key == "Status":
             help_lines.append(f"{cmd_str}: Shows a status of all the downloads.")
